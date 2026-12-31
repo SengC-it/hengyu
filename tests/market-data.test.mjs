@@ -33,3 +33,19 @@ test('market data adapter normalizes aggregate trades for exact trigger order', 
   assert.equal(rows[0].price, 99);
   assert.equal(rows[1].id, 3);
 });
+
+test('aggregate-trade pagination preserves more than 1000 trades in the same millisecond', async () => {
+  const source = Array.from({ length: 1001 }, (_, i) => ({ a: i + 1, p: '100', q: '0.1', T: 1500 }));
+  const calls = [];
+  const rows = await fetchFuturesAggTrades('BTCUSDT', 1000, 1500, {
+    fetchImpl: async url => {
+      calls.push(new URL(url));
+      const from = Number(new URL(url).searchParams.get('fromId') || 1);
+      return response(source.filter(row => row.a >= from).slice(0, 1000));
+    }
+  });
+  assert.equal(rows.length, 1001);
+  assert.equal(calls[1].searchParams.get('fromId'), '1001');
+  assert.equal(calls[1].searchParams.has('startTime'), false);
+  assert.equal(calls[1].searchParams.has('endTime'), false);
+});

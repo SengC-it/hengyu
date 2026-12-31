@@ -13,6 +13,10 @@ import {
 import { HY_EXP_0028_FROZEN_Q75, HY_EXP_0028_SYMBOLS } from '../src/validation/hy-val-0028-001.mjs';
 import { buildDispatchAdmissionAdvisory } from '../api/_lib/gmail.mjs';
 import { formatAdvisoryEmail } from '../src/model/alert-outbox.mjs';
+import { ingestAdvisoryBundle } from '../api/ingest.mjs';
+import fs from 'node:fs';
+import { advisoryUuid } from '../src/model/advisory-identity.mjs';
+import { qualifiedQualityFixture, freshQuoteFixture } from './fixtures/signal-quality.mjs';
 
 const NOW = Date.parse('2026-08-24T12:00:00.000Z');
 const HOUR = 60 * 60 * 1_000;
@@ -41,12 +45,16 @@ function validAdvisory(overrides = {}) {
   const entryTime = SIGNAL_TIME + 5 * 60 * 1_000;
   const entryObservedAt = entryTime + 30_000;
   return {
+    advisory_id: advisoryUuid(`HY-EXP-0028:BTCUSDT:${SIGNAL_TIME}`),
+    dedupe_key: `HY-EXP-0028:BTCUSDT:${SIGNAL_TIME}`,
     experiment_id: 'HY-EXP-0028',
     advisory_type: 'REVIEW_BUY',
     symbol: 'BTCUSDT',
     status: 'ACTIVE',
     authorization_mode: 'PAPER_ONLY',
     live_orders_enabled: false,
+    entry_reference: 100,
+    stop_reference: 95,
     signal_at: new Date(SIGNAL_TIME).toISOString(),
     expires_at: '2026-08-24T12:15:00.000Z',
     metadata: {
@@ -161,6 +169,89 @@ function realProductionCandidate() {
   return built.candidates[0];
 }
 
+test('a real frozen-engine candidate passes ingest safety and schema contract checks, with duplicates and event overlaps suppressed', async () => {
+  const candidate = realProductionCandidate();
+  const built = buildHyExp0028EmailAdvisory({ candidate, entryBar: validEntryBar(candidate), expiresAt: '2026-08-24T12:15:00.000Z', now: NOW });
+  const sql = fs.readFileSync(new URL('../supabase/migrations/20260801135000_hengyu_core_tables.sql', import.meta.url), 'utf8');
+  assert.match(sql, /advisory_id uuid primary key/);
+  assert.match(sql, /status in \('ACTIVE', 'EXPIRED', 'CLOSED', 'INVALID'\)/);
+  const stored = [];
+  let outboxWrites = 0;
+  const db = {
+    admissionImpl: input => evaluateEmailSignalAdmission({ ...input, now: NOW }),
+    selectRowsImpl: async (table, query) => {
+      assert.equal(table, 'hengyu_advisories');
+      return query.filters.dedupe_key ? stored.filter(row => `eq.${row.dedupe_key}` === query.filters.dedupe_key) : stored;
+    },
+    insertRowImpl: async (table, row, options) => {
+      if (table === 'hengyu_email_outbox') { outboxWrites++; throw new Error('unqualified candidate must not queue'); }
+      assert.equal(table, 'hengyu_advisories');
+      assert.equal(options.onConflict, 'dedupe_key');
+      assert.match(row.advisory_id, /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+      assert.equal(row.status, 'ACTIVE');
+      if (stored.some(item => item.dedupe_key === row.dedupe_key)) return [];
+      stored.push(row);
+      return [row];
+    }
+  };
+  const first = await ingestAdvisoryBundle({ advisory: built.advisory, email: { requested: true } }, db);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.email.reason, 'SIGNAL_QUALITY_NOT_VALIDATED');
+  assert.equal(outboxWrites, 0);
+  const repeated = await ingestAdvisoryBundle({ advisory: built.advisory, email: { requested: true } }, db);
+  assert.equal(repeated.duplicate, true);
+  assert.equal(stored.length, 1);
+  const next = { ...built.advisory, advisory_id: '33333333-3333-8333-8333-333333333333', dedupe_key: 'next-event', signal_at: new Date(candidate.decisionTime + HOUR).toISOString() };
+  const overlap = await ingestAdvisoryBundle({ advisory: next, email: { requested: true } }, db);
+  assert.equal(overlap.email.reason, 'OVERLAPPING_SIGNAL_EVENT');
+  assert.equal(stored.length, 1);
+});
+
+test('admitted reminder queues the server review compound return and survives an unavailable review', async t => {
+  const from = process.env.HENGYU_GMAIL_FROM_ADDRESS;
+  const to = process.env.HENGYU_GMAIL_TO_ADDRESS;
+  process.env.HENGYU_GMAIL_FROM_ADDRESS = 'research@example.com';
+  process.env.HENGYU_GMAIL_TO_ADDRESS = 'owner@example.com';
+  t.after(() => {
+    if (from === undefined) delete process.env.HENGYU_GMAIL_FROM_ADDRESS;
+    else process.env.HENGYU_GMAIL_FROM_ADDRESS = from;
+    if (to === undefined) delete process.env.HENGYU_GMAIL_TO_ADDRESS;
+    else process.env.HENGYU_GMAIL_TO_ADDRESS = to;
+  });
+  const candidate = realProductionCandidate();
+  const { advisory } = buildHyExp0028EmailAdvisory({
+    candidate, entryBar: validEntryBar(candidate), expiresAt: '2026-08-24T12:15:00.000Z', now: NOW
+  });
+  const outbox = [];
+  const db = {
+    admissionImpl: () => ({ allowed: true }),
+    selectRowsImpl: async () => [],
+    insertRowImpl: async (table, row) => {
+      if (table === 'hengyu_email_outbox') outbox.push(row);
+      return [row];
+    }
+  };
+  const enqueue = readSentReviewImpl => ingestAdvisoryBundle(
+    { advisory, email: { requested: true } }, { ...db, readSentReviewImpl }
+  );
+  const first = await enqueue(async (limit, options) => {
+    assert.equal(limit, 100);
+    assert.equal(options.experimentId, 'HY-EXP-0028');
+    assert.ok(options.signal instanceof AbortSignal);
+    return { configured: true, summary: { compoundedNetPnlPercent: -1, netEvaluatedSignals: 2 } };
+  });
+  assert.equal(first.email.queued, true);
+  assert.match(outbox[0].body_plain, /已完成周期复合收益：-1\.00%（模型净收益，最近100封已发提醒内同策略 2 笔）/);
+
+  const second = await enqueue(async () => ({ configured: true, summary: { compoundedNetPnlPercent: null, netEvaluatedSignals: 0 } }));
+  assert.equal(second.email.queued, true);
+  assert.match(outbox[1].body_plain, /已完成周期复合收益：暂无可评估周期/);
+
+  const third = await enqueue(async () => { throw new Error('review unavailable'); });
+  assert.equal(third.email.queued, true);
+  assert.match(outbox[2].body_plain, /已完成周期复合收益：暂不可用/);
+});
+
 test('cutover config is immutable, current state is RELEASED, and safety is closed', () => {
   assert.equal(Object.isFrozen(EMAIL_SIGNAL_CUTOVER_CONFIG), true);
   assert.equal(isEmailSignalCutoverConfigValid(), true);
@@ -207,25 +298,30 @@ test('legacy H12 and any other strategy cannot impersonate the new email authori
   );
 });
 
-test('READY is fail-closed while an explicitly released config admits only a valid candidate', () => {
+test('READY and historical RELEASED remain blocked; synthetic qualified fresh candidates exercise admission', async () => {
   assert.deepEqual(
     evaluateEmailSignalAdmission({ advisory: validAdvisory(), config: readyConfig(), now: NOW }),
     { allowed: false, reason: 'EMAIL_STRATEGY_NOT_RELEASED' }
   );
   assert.equal(
-    evaluateEmailSignalAdmission({ advisory: validAdvisory(), config: releasedConfig(), now: NOW }).allowed,
+    evaluateEmailSignalAdmission({ advisory: validAdvisory(), config: releasedConfig(), now: NOW }).reason,
+    'SIGNAL_QUALITY_NOT_VALIDATED'
+  );
+  const now = validAdvisory().metadata.entryObservedAt;
+  assert.equal(
+    evaluateEmailSignalAdmission({ advisory: validAdvisory(), config: releasedConfig(), now, qualityEvidence: qualifiedQualityFixture(), quote: await freshQuoteFixture('BTCUSDT', { clock: () => now }) }).allowed,
     true
   );
 });
 
-test('dispatch reload shape preserves admission fields and fails closed by status and strategy', () => {
+test('dispatch reload shape preserves admission fields and fails closed by status and strategy', async () => {
   const reloaded = buildDispatchAdmissionAdvisory(validAdvisory());
   assert.deepEqual(Object.keys(reloaded).sort(), [
-    'advisory_type', 'authorization_mode', 'experiment_id', 'expires_at',
-    'live_orders_enabled', 'metadata', 'signal_at', 'status', 'symbol'
+    'advisory_id', 'advisory_type', 'authorization_mode', 'dedupe_key', 'entry_reference', 'experiment_id', 'expires_at',
+    'live_orders_enabled', 'metadata', 'signal_at', 'status', 'stop_reference', 'symbol'
   ]);
   assert.equal(
-    evaluateEmailSignalAdmission({ advisory: reloaded, config: releasedConfig(), now: NOW }).allowed,
+    evaluateEmailSignalAdmission({ advisory: reloaded, config: releasedConfig(), now: reloaded.metadata.entryObservedAt, qualityEvidence: qualifiedQualityFixture(), quote: await freshQuoteFixture('BTCUSDT', { clock: () => reloaded.metadata.entryObservedAt }) }).allowed,
     true
   );
   assert.equal(
@@ -337,8 +433,8 @@ test('HY-EXP-0028 accepts the live exact +5m contract-price OPEN without waiting
       advisory: accepted.advisory,
       config: releasedConfig(),
       now: NOW
-    }).allowed,
-    true
+    }).reason,
+    'SIGNAL_QUALITY_NOT_VALIDATED'
   );
   assert.equal(accepted.email.requested, true);
   const liveBar = {

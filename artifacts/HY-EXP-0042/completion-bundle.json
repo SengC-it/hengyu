@@ -1,0 +1,20 @@
+{
+  "experiment_id": "HY-EXP-0042",
+  "code_commit": "ed182cd97111625d21c8d90cf3af7b7e6ef59091",
+  "working_tree_uncommitted": true,
+  "outcome": "FAIL_DEVELOPMENT_GATE",
+  "artifacts": [
+    {
+      "path": "artifacts/HY-EXP-0042/data-manifest.json",
+      "sha256": "ec45e7d95fe0632e9a5414fb71a45df3f65ca821b9d5de37928eda603f5e8a9c"
+    },
+    {
+      "path": "artifacts/HY-EXP-0042/result.json",
+      "sha256": "0073c67226268fff205d0f5bf2fa887d96bce81c9f660e0e694207cf4f93d878"
+    },
+    {
+      "path": "artifacts/HY-EXP-0042/weekly-baskets.jsonl",
+      "sha256": "dc11c6d64d2e9978f05b1461f6bcf26c2aec61e7450ba037513c3b4402bb4ab3"
+    }
+  ]
+}

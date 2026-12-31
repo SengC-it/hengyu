@@ -4,7 +4,10 @@ import test from 'node:test';
 
 import handler from '../api/hy-exp-0028-scan.js';
 import { createHyExp0028Handler } from '../src/model/hy-exp-0028-entry.mjs';
-import { runHyExp0028Scan } from '../src/model/hy-exp-0028-runner.mjs';
+import { runHyExp0028Scan as runScan } from '../src/model/hy-exp-0028-runner.mjs';
+import { qualifiedQualityFixture, freshQuoteFixture } from './fixtures/signal-quality.mjs';
+
+const runHyExp0028Scan = options => runScan({ qualityEvidence: qualifiedQualityFixture(), quoteFetcher: freshQuoteFixture, ...options });
 import {
   EMAIL_SIGNAL_CUTOVER_CONFIG,
   isEmailSignalCutoverConfigValid

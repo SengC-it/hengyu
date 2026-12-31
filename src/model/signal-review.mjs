@@ -308,6 +308,7 @@ export function summarizeSentReviews(reviews) {
   const grossProfitBps = wins.reduce((total, row) => total + row.pnlBps, 0);
   const grossLossBps = losses.reduce((total, row) => total - row.pnlBps, 0);
   const realizedPnlBps = closed.reduce((total, row) => total + row.pnlBps, 0);
+  const net = closed.filter(row => typeof row.netPnlBps === 'number' && Number.isFinite(row.netPnlBps));
   return {
     totalSignals: rows.length,
     closedSignals: closed.length,
@@ -319,8 +320,14 @@ export function summarizeSentReviews(reviews) {
     winRatePercent: closed.length ? wins.length / closed.length * 100 : null,
     realizedPnlBps,
     realizedPnlPercent: realizedPnlBps / 100,
+    resultType: 'MODEL_REFERENCES_NOT_ACCOUNT',
+    netEvaluatedSignals: net.length,
+    meanNetPnlBps: net.length ? net.reduce((total, row) => total + row.netPnlBps, 0) / net.length : null,
+    compoundedNetPnlPercent: net.length
+      ? (net.reduce((equity, row) => equity * (1 + row.netPnlBps / 10_000), 1) - 1) * 100
+      : null,
     profitFactor: grossLossBps > 0 ? grossProfitBps / grossLossBps : (grossProfitBps > 0 ? Infinity : null),
     openMarkPnlBps: holding.reduce((total, row) => total + (row.markPnlBps ?? 0), 0),
-    rule: 'ENTRY_FIXED_TP_SL_FIRST_TOUCH_NO_TIME_EXIT'
+    rule: 'PER_MODEL_REFERENCE_REVIEW'
   };
 }

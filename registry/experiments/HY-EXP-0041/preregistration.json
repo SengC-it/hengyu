@@ -1,0 +1,26 @@
+{
+  "experiment_id": "HY-EXP-0041",
+  "purpose": "Manual email signal research after execution-label and data-quality repair",
+  "mode": "SIGNAL_ONLY_PAPER_ONLY",
+  "base_commit": "ed182cd97111625d21c8d90cf3af7b7e6ef59091",
+  "historical_source_manifest": "artifacts/HY-EXP-0034/data-manifest.json",
+  "historical_source_sha256": "f4e3ebfeb147b051f600e2f7edad8624a45b55322e7dda5a0de7f3c180a7c212",
+  "historical_window": {"start": "2024-08-26T00:00:00Z", "split": "2025-08-26T00:00:00Z", "end_exclusive": "2026-08-26T00:00:00Z", "classification": "PREVIOUSLY_EXPOSED_DIAGNOSTIC_ONLY"},
+  "sealed_final_oos_access": false,
+  "symbols": ["BNBUSDT", "BTCUSDT", "DOGEUSDT", "ETHUSDT", "LINKUSDT", "LTCUSDT", "SOLUSDT", "XRPUSDT"],
+  "label_version": "SIGNAL_EXECUTION_V2",
+  "hypotheses": [
+    {"id": "H4_TREND", "interval_hours": 4, "breakout_lookback": 30, "ema_period": 50, "rule": "Completed close above prior channel high and EMA50 with rising EMA: BUY; symmetric SELL below prior low and falling EMA", "hold_hours": 24},
+    {"id": "H1_RETEST", "interval_hours": 1, "breakout_lookback": 120, "rule": "Previous completed bar broke its prior channel; next completed bar touches that fixed boundary and closes beyond it in breakout direction; BUY and symmetric SELL", "hold_hours": 6}
+  ],
+  "shared_rules": {"entry_delay_seconds": 300, "atr_period": 20, "stop_atr_multiple": 2, "exit_channel_lookback": 60, "same_symbol_overlap": "Suppress until prior model terminal time, both directions", "dynamic_exit": "Completed close crosses prior 60 bars opposite channel or terminal time; post-entry 5m stop checked first", "intrabar_stop_precision": "5M_INTERVAL_NOT_EXACT_TIME"},
+  "costs": {"round_trip_bps": [18, 27, 36], "bar_labels": "One deduction including spread, fees and slippage budget", "quote_replay": "Executable ask/bid already includes spread; same scenarios are additional round-trip fee/slippage stress budgets"},
+  "manual_delay_seconds": [15, 30, 60, 120, 300],
+  "quote_replay": {"maximum_lookup_lateness_ms": 2000, "maximum_quote_age_ms": 1000, "expiry_seconds": 300, "missing_quote": "NOT_EVALUABLE_NO_OHLC_INTERPOLATION", "exit_policy": "Fixed model exit comparison; not manual account performance"},
+  "funding": "Actual settlement mark price, complete coverage, no substitution by entry price or future candle close; ambiguous stop/funding ordering yields unknown net return",
+  "selection": "Exactly two fixed hypotheses, no grid search or tuning from historical results; keep both failures",
+  "reporting": ["all candidates and exclusions", "equal-notional mean, PF, positive rate at all cost scenarios", "calendar coverage and transitive overlap groups", "same-sample paired cost comparisons", "month/symbol/direction breakdown", "best-five-removed mean", "delay coverage and paired degradation"],
+  "promotion": "Never from exposed history or engineering canary. Require frozen future record-only evidence and existing signal-quality policy, including manual-delay evidence. No trading email or deployment in this iteration.",
+  "automatic_order_execution": false,
+  "email_send_enabled": false
+}

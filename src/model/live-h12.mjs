@@ -1,5 +1,6 @@
 import { atrAt } from '../research/h10-trend.mjs';
 import { broadBearRegimeTimes } from '../research/h12-regime.mjs';
+import { advisoryUuid } from './advisory-identity.mjs';
 
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
 
@@ -138,7 +139,7 @@ export function h12AdvisoryBundle(signal, { generatedAt = Date.now() } = {}) {
     kind: 'advisory_bundle',
     record: {
       advisory: {
-        advisory_id: signal.signalId,
+        advisory_id: advisoryUuid(signal.signalId),
         experiment_id: signal.experimentId,
         symbol: signal.symbol,
         advisory_type: 'REVIEW_SELL',
@@ -150,7 +151,7 @@ export function h12AdvisoryBundle(signal, { generatedAt = Date.now() } = {}) {
         exit_reference: null,
         fee_bps: 10,
         slippage_bps: 4,
-        status: 'ADVISORY',
+        status: 'ACTIVE',
         pnl_eligible: false,
         authorization_mode: 'PAPER_ONLY',
         live_orders_enabled: false,

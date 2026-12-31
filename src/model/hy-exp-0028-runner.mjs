@@ -12,6 +12,9 @@ import {
   fetchHyExp0028CausalInputs,
   fetchHyExp0028LiveEntryBar
 } from './hy-exp-0028-market-data.mjs';
+import { evaluateSignalQuality, SIGNAL_QUALITY_EVIDENCE } from './signal-quality.mjs';
+import { evaluateEntryQuote } from './signal-entry-quality.mjs';
+import { fetchFuturesBookQuote } from '../../api/_lib/market-data.mjs';
 
 const SIGNAL_EXPIRY_MS = 15 * 60 * 1_000;
 
@@ -77,11 +80,17 @@ export async function runHyExp0028Scan({
   ingestImpl = ingestAdvisoryBundle,
   dispatchImpl = dispatchPendingEmails,
   gmailStatusImpl = gmailStatus,
+  qualityEvidence = SIGNAL_QUALITY_EVIDENCE,
+  quoteFetcher = fetchFuturesBookQuote,
   sleepImpl
 } = {}) {
   // This gate intentionally precedes every market-data, ingestion, and SMTP call.
   if (!isEmailSignalCutoverConfigValid(config)) return invalidConfigResult();
   if (config.releaseState !== 'EMAIL_SIGNAL_RELEASED') return notReleasedResult();
+  const quality = evaluateSignalQuality({ evidence: qualityEvidence });
+  if (!quality.allowed || qualityEvidence?.sourceSha256 !== config.evaluationSource.artifactSha256) {
+    return { ...notReleasedResult(), reason: 'SIGNAL_QUALITY_NOT_VALIDATED', quality };
+  }
 
   const delivery = deliveryResult(gmailStatusImpl);
 
@@ -186,6 +195,21 @@ export async function runHyExp0028Scan({
       });
       continue;
     }
+    let quote;
+    try {
+      quote = await quoteFetcher(candidate.symbol, { fetchImpl, clock });
+    } catch {
+      entryRejections.push({ symbol: candidate.symbol, rejection: 'ENTRY_QUOTE_UNAVAILABLE' });
+      continue;
+    }
+    const execution = evaluateEntryQuote({ advisory: result.advisory, quote, now: nowValue(clock) });
+    if (!execution.allowed) {
+      entryRejections.push({ symbol: candidate.symbol, rejection: execution.reason });
+      continue;
+    }
+    result.advisory.reference_bid = quote.bid;
+    result.advisory.reference_ask = quote.ask;
+    result.advisory.metadata.entryQuote = quote;
     accepted.push(result);
   }
 

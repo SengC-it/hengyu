@@ -1,0 +1,6 @@
+{
+  "experiment_id": "HY-EXP-0042",
+  "participationHandling": "If any candidate entry or exit exceeds the frozen 1% participation limit, the candidate fails the development gate at the frozen USD 10,000 gross reference size. Preserve both arms' indicative economics and all breach counts rather than aborting or skipping weeks. Invalid or nonpositive quote volume remains a data error.",
+  "reason": "Record economic and capacity failures separately while retaining all simulated weeks and the unchanged advancement threshold.",
+  "outcomesAccessed": false
+}

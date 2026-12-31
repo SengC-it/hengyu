@@ -1,6 +1,9 @@
 import { insertRow, selectRows, updateRow } from './supabase.mjs';
 import nodemailer from 'nodemailer';
 import { evaluateEmailSignalAdmission } from '../../src/model/email-signal-cutover.mjs';
+import { SIGNAL_QUALITY_EVIDENCE, SIGNAL_QUALITY_POLICY } from '../../src/model/signal-quality.mjs';
+import { overlappingSignalEvent } from '../../src/model/signal-entry-quality.mjs';
+import { fetchFuturesBookQuote } from './market-data.mjs';
 
 const DEFAULT_GMAIL_FROM_NAME = 'HengYu';
 
@@ -120,6 +123,8 @@ export async function sendGmail({ from, to, subject, text }) {
 export function buildDispatchAdmissionAdvisory(row) {
   if (!row || typeof row !== 'object') return null;
   return {
+    advisory_id: row.advisory_id,
+    dedupe_key: row.dedupe_key,
     experiment_id: row.experiment_id,
     symbol: row.symbol,
     advisory_type: row.advisory_type,
@@ -128,15 +133,25 @@ export function buildDispatchAdmissionAdvisory(row) {
     live_orders_enabled: row.live_orders_enabled,
     signal_at: row.signal_at,
     expires_at: row.expires_at,
+    entry_reference: row.entry_reference,
+    stop_reference: row.stop_reference,
     metadata: row.metadata
   };
 }
 
-export async function dispatchPendingEmails(limit = 10) {
+export async function dispatchPendingEmails(limit = 10, {
+  qualityEvidence = SIGNAL_QUALITY_EVIDENCE,
+  quoteFetcher = fetchFuturesBookQuote,
+  sendImpl = sendGmail,
+  selectRowsImpl = selectRows,
+  updateRowImpl = updateRow,
+  insertRowImpl = insertRow,
+  clock = Date.now
+} = {}) {
   if (!sendEnabled() || (!smtpConfigured() && !oauthConfigured())) {
     throw new Error('gmail_not_enabled');
   }
-  const rows = await selectRows('hengyu_email_outbox', {
+  const rows = await selectRowsImpl('hengyu_email_outbox', {
     select: 'outbox_id,advisory_id,alert_level,from_address,to_address,subject,body_plain,attempts',
     filters: { status: 'eq.PENDING' },
     order: 'created_at.asc',
@@ -146,51 +161,85 @@ export async function dispatchPendingEmails(limit = 10) {
   for (const row of Array.isArray(rows) ? rows : []) {
     const attempt = Number(row.attempts || 0) + 1;
     const advisoryRows = row.advisory_id
-      ? await selectRows('hengyu_advisories', {
-        select: 'experiment_id,symbol,advisory_type,status,authorization_mode,live_orders_enabled,signal_at,expires_at,metadata',
+      ? await selectRowsImpl('hengyu_advisories', {
+        select: 'advisory_id,dedupe_key,experiment_id,symbol,advisory_type,status,authorization_mode,live_orders_enabled,signal_at,expires_at,entry_reference,stop_reference,metadata',
         filters: { advisory_id: `eq.${row.advisory_id}` },
         limit: 1
       })
       : [];
-    const admission = evaluateEmailSignalAdmission({
-      advisory: buildDispatchAdmissionAdvisory(advisoryRows?.[0] ?? null)
+    const advisory = buildDispatchAdmissionAdvisory(advisoryRows?.[0] ?? null);
+    let admission = evaluateEmailSignalAdmission({
+      advisory, qualityEvidence, quote: null, now: clock()
     });
-    if (!admission.allowed) {
-      await updateRow('hengyu_email_outbox', { outbox_id: `eq.${row.outbox_id}` }, {
-        status: 'SKIPPED', attempts: attempt, last_error: admission.reason
+    // Check identity and qualification before doing any market-data or mail I/O.
+    if (admission.reason === 'ENTRY_QUOTE_UNAVAILABLE') {
+      const previous = await selectRowsImpl('hengyu_advisories', {
+        select: 'advisory_id,dedupe_key,symbol,advisory_type,experiment_id,signal_at',
+        filters: {
+          experiment_id: `eq.${advisory.experiment_id}`, symbol: `eq.${advisory.symbol}`,
+          advisory_type: `eq.${advisory.advisory_type}`,
+          signal_at: `gte.${new Date(Date.parse(advisory.signal_at) - SIGNAL_QUALITY_POLICY.execution.modelEventLifetimeMs).toISOString()}`
+        }, order: 'signal_at.asc', limit: 100
+      });
+      if (!Array.isArray(previous) || previous.length >= 100) admission = { allowed: false, reason: 'SIGNAL_EVENT_HISTORY_INCOMPLETE' };
+      else if (overlappingSignalEvent(advisory, previous)) admission = { allowed: false, reason: 'OVERLAPPING_SIGNAL_EVENT' };
+    }
+    if (admission.reason !== 'ENTRY_QUOTE_UNAVAILABLE') {
+      await updateRowImpl('hengyu_email_outbox', { outbox_id: `eq.${row.outbox_id}`, status: 'eq.PENDING' }, {
+        status: 'SKIPPED', last_error: admission.reason
       });
       results.push({ outboxId: row.outbox_id, status: 'SKIPPED', reason: admission.reason });
       continue;
     }
+    // A conditional database update gives only one dispatcher ownership of this attempt.
+    const claimed = await updateRowImpl('hengyu_email_outbox', {
+      outbox_id: `eq.${row.outbox_id}`, status: 'eq.PENDING', attempts: `eq.${attempt - 1}`
+    }, { status: 'SENDING', attempts: attempt, last_error: null });
+    if (!Array.isArray(claimed) || claimed.length !== 1) {
+      results.push({ outboxId: row.outbox_id, status: 'SKIPPED', reason: 'DELIVERY_ALREADY_CLAIMED' });
+      continue;
+    }
+    let sendingStarted = false;
     try {
-      const messageId = await sendGmail({
+      let quote = null;
+      try { quote = await quoteFetcher(advisory.symbol, { clock }); } catch { /* Missing public quotes block sending. */ }
+      admission = evaluateEmailSignalAdmission({ advisory, qualityEvidence, quote, now: clock() });
+      if (!admission.allowed) {
+        await updateRowImpl('hengyu_email_outbox', { outbox_id: `eq.${row.outbox_id}`, status: 'eq.SENDING' }, {
+          status: 'SKIPPED', last_error: admission.reason
+        });
+        results.push({ outboxId: row.outbox_id, status: 'SKIPPED', reason: admission.reason });
+        continue;
+      }
+      sendingStarted = true;
+      const messageId = await sendImpl({
         from: row.from_address || process.env.HENGYU_GMAIL_FROM_ADDRESS,
         to: row.to_address || process.env.HENGYU_GMAIL_TO_ADDRESS,
         subject: row.subject,
         text: row.body_plain
       });
-      await updateRow('hengyu_email_outbox', { outbox_id: `eq.${row.outbox_id}` }, {
-        status: 'SENT', attempts: attempt, sent_at: new Date().toISOString(), last_error: null
-      });
-      await insertRow('hengyu_email_deliveries', {
+      const sentAt = new Date(clock()).toISOString();
+      await insertRowImpl('hengyu_email_deliveries', {
         outbox_id: row.outbox_id,
         attempt_number: attempt,
         status: 'SENT',
         provider_message_id: messageId,
-        sent_at: new Date().toISOString()
+        sent_at: sentAt
       });
+      const saved = await updateRowImpl('hengyu_email_outbox', { outbox_id: `eq.${row.outbox_id}`, status: 'eq.SENDING' }, {
+        status: 'SENT', sent_at: sentAt, last_error: null
+      });
+      if (!Array.isArray(saved) || saved.length !== 1) throw new Error('delivery_state_not_saved');
       results.push({ outboxId: row.outbox_id, status: 'SENT' });
     } catch (error) {
-      await updateRow('hengyu_email_outbox', {
-        outbox_id: `eq.${row.outbox_id}`
-      }, { status: 'FAILED', attempts: attempt, last_error: 'gmail_delivery_failed' });
-      await insertRow('hengyu_email_deliveries', {
-        outbox_id: row.outbox_id,
-        attempt_number: attempt,
-        status: 'FAILED',
-        error: 'gmail_delivery_failed'
-      });
-      results.push({ outboxId: row.outbox_id, status: 'FAILED' });
+      // SMTP/Gmail and Postgres cannot commit atomically. Never retry an uncertain send automatically.
+      const reason = sendingStarted ? 'DELIVERY_OUTCOME_REQUIRES_RECONCILIATION' : 'DELIVERY_PRECHECK_FAILED';
+      try {
+        await updateRowImpl('hengyu_email_outbox', { outbox_id: `eq.${row.outbox_id}`, status: 'eq.SENDING' }, {
+          last_error: reason, ...(sendingStarted ? {} : { status: 'SKIPPED' })
+        });
+      } catch { /* Keep the claimed SENDING row ineligible for another dispatch. */ }
+      results.push({ outboxId: row.outbox_id, status: sendingStarted ? 'SENDING' : 'SKIPPED', reason });
     }
   }
   return results;

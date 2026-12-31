@@ -5,7 +5,10 @@ import { assertPaperOnly } from './_lib/safety.mjs';
 import { verifySignedRequest } from './_lib/signature.mjs';
 import { formatAdvisoryEmail } from '../src/model/alert-outbox.mjs';
 import { gmailStatus } from './_lib/gmail.mjs';
+import { readSentReview } from './_lib/review-read-model.mjs';
 import { evaluateEmailSignalAdmission } from '../src/model/email-signal-cutover.mjs';
+import { overlappingSignalEvent } from '../src/model/signal-entry-quality.mjs';
+import { SIGNAL_QUALITY_POLICY } from '../src/model/signal-quality.mjs';
 
 const SPECS = {
   advisory: {
@@ -53,6 +56,8 @@ function validate(spec, record) {
   if (Number.isFinite(timestamp) && timestamp > Date.now() + 5_000) throw new Error('future_timestamp');
   const safe = pick(record, spec.fields);
   if (spec.table === 'hengyu_advisories') {
+    if (safe.advisory_id !== undefined && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(safe.advisory_id)) throw new Error('invalid_advisory_id');
+    if (safe.status !== undefined && !['ACTIVE', 'EXPIRED', 'CLOSED', 'INVALID'].includes(safe.status)) throw new Error('invalid_advisory_status');
     safe.authorization_mode = 'PAPER_ONLY';
     safe.live_orders_enabled = false;
     if (safe.advisory_type === 'NO_TRADE') safe.pnl_eligible = false;
@@ -83,15 +88,18 @@ function advisoryEmailSignal(advisory) {
     hypothesisId: metadata.hypothesisId ?? null,
     exitRule: metadata.exitRule ?? null,
     initialExitChannelPrice: metadata.initialExitChannelPrice ?? null,
-    reviewModel: metadata.reviewModel ?? null
+    reviewModel: metadata.reviewModel ?? null,
+    modelExitAt: metadata.modelExitAt ?? null,
+    eventId: advisory.dedupe_key,
+    entryQuote: metadata.entryQuote ?? null
   };
 }
 
-export function buildEmailOutboxRow(advisory, advisoryId) {
+export function buildEmailOutboxRow(advisory, advisoryId, completedCycles) {
   const fromAddress = process.env.HENGYU_GMAIL_FROM_ADDRESS;
   const toAddress = process.env.HENGYU_GMAIL_TO_ADDRESS;
   if (!fromAddress || !toAddress) return null;
-  const message = formatAdvisoryEmail(advisoryEmailSignal(advisory));
+  const message = formatAdvisoryEmail(advisoryEmailSignal(advisory), { completedCycles });
   return {
     advisory_id: advisoryId,
     alert_level: advisory.alert_level,
@@ -106,17 +114,38 @@ export function buildEmailOutboxRow(advisory, advisoryId) {
   };
 }
 
-export async function ingestAdvisoryBundle(record) {
+export async function ingestAdvisoryBundle(record, {
+  insertRowImpl = insertRow,
+  selectRowsImpl = selectRows,
+  admissionImpl = evaluateEmailSignalAdmission,
+  readSentReviewImpl = readSentReview
+} = {}) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     throw new Error('invalid_record');
   }
   const advisory = validate(SPECS.advisory, record.advisory);
   if (record.email !== undefined) assertPaperOnly(record.email);
-  const inserted = await insertRow('hengyu_advisories', advisory, { onConflict: 'dedupe_key' });
+  if (advisory.experiment_id === 'HY-EXP-0028') {
+    const previous = await selectRowsImpl('hengyu_advisories', {
+      select: 'advisory_id,dedupe_key,symbol,advisory_type,experiment_id,signal_at',
+      filters: {
+        symbol: `eq.${advisory.symbol}`,
+        advisory_type: `eq.${advisory.advisory_type}`,
+        experiment_id: 'eq.HY-EXP-0028',
+        signal_at: `gte.${new Date(Date.parse(advisory.signal_at) - SIGNAL_QUALITY_POLICY.execution.modelEventLifetimeMs).toISOString()}`
+      },
+      order: 'signal_at.asc',
+      limit: 100
+    });
+    if (!Array.isArray(previous) || previous.length >= 100) throw new Error('signal_event_history_incomplete');
+    const overlap = overlappingSignalEvent(advisory, previous);
+    if (overlap) return { duplicate: true, advisoryId: overlap.advisory_id, email: { requested: false, queued: false, reason: 'OVERLAPPING_SIGNAL_EVENT' } };
+  }
+  const inserted = await insertRowImpl('hengyu_advisories', advisory, { onConflict: 'dedupe_key' });
   const duplicate = Array.isArray(inserted) && inserted.length === 0;
   let advisoryRow = Array.isArray(inserted) ? inserted[0] : null;
   if (!advisoryRow?.advisory_id) {
-    const existing = await selectRows('hengyu_advisories', {
+    const existing = await selectRowsImpl('hengyu_advisories', {
       select: 'advisory_id,alert_level,advisory_type,symbol,expires_at,entry_reference,stop_reference,exit_reference,conservative_net_edge_bps,metadata,dedupe_key',
       filters: { dedupe_key: `eq.${advisory.dedupe_key}` },
       limit: 1
@@ -134,13 +163,25 @@ export async function ingestAdvisoryBundle(record) {
     reason: null
   };
   if (shouldQueueEmail) {
-    const admission = evaluateEmailSignalAdmission({ advisory: { ...advisory, ...advisoryRow } });
+    const admission = admissionImpl({ advisory: { ...advisory, ...advisoryRow } });
     if (!admission.allowed) {
       emailStatus.reason = admission.reason;
     } else {
-      const emailRow = buildEmailOutboxRow({ ...advisory, ...advisoryRow }, advisoryRow.advisory_id);
+      const emailAdvisory = { ...advisory, ...advisoryRow };
+      let completedCycles;
+      if (emailAdvisory.experiment_id && process.env.HENGYU_GMAIL_FROM_ADDRESS && process.env.HENGYU_GMAIL_TO_ADDRESS) {
+        try {
+          const review = await readSentReviewImpl(100, {
+            experimentId: emailAdvisory.experiment_id, selectRowsImpl, signal: AbortSignal.timeout(4_000)
+          });
+          if (review.configured) completedCycles = review.summary;
+        } catch {
+          // A missing or slow review must not prevent the reminder from being queued.
+        }
+      }
+      const emailRow = buildEmailOutboxRow(emailAdvisory, advisoryRow.advisory_id, completedCycles);
       if (emailRow) {
-        const emailInserted = await insertRow('hengyu_email_outbox', emailRow, { onConflict: 'dedupe_key' });
+        const emailInserted = await insertRowImpl('hengyu_email_outbox', emailRow, { onConflict: 'dedupe_key' });
         emailStatus = {
           ...emailStatus,
           queued: true,
@@ -180,7 +221,7 @@ export default async function handler(request, response) {
       paperOnly: true
     });
   } catch (error) {
-    const status = /missing_field|future_timestamp|invalid_record|paper_only|live_orders|forbidden_field|unsupported|invalid_json|request_body|invalid_email/.test(error.message)
+    const status = /missing_field|future_timestamp|invalid_record|invalid_advisory|paper_only|live_orders|forbidden_field|unsupported|invalid_json|request_body|invalid_email/.test(error.message)
       ? 400 : (error.status || 503);
     sendJson(response, status, { error: status === 400 ? error.message : 'ingest_failed' });
   }

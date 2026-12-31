@@ -1,0 +1,46 @@
+{
+  "experiment_id": "HY-EXP-0042",
+  "title": "Weekly cross-sectional path-efficient momentum against raw momentum",
+  "authorization": "PAPER_ONLY",
+  "liveOrdersEnabled": false,
+  "sourceManifest": "artifacts/HY-EXP-0034/data-manifest.json",
+  "sourceManifestSha256": "f4e3ebfeb147b051f600e2f7edad8624a45b55322e7dda5a0de7f3c180a7c212",
+  "classification": "D0_PREVIOUSLY_EXPOSED_FIXED_PANEL",
+  "sourceStart": "2024-08-26T00:00:00Z",
+  "firstDecision": "2024-09-23T00:00:00Z",
+  "comparisonSplit": "2025-08-25T00:00:00Z",
+  "finalExit": "2026-07-20T00:05:00Z",
+  "symbols": ["BNBUSDT", "BTCUSDT", "DOGEUSDT", "ETHUSDT", "LINKUSDT", "LTCUSDT", "SOLUSDT", "XRPUSDT"],
+  "lookbackDays": 28,
+  "legsPerSide": 2,
+  "hypothesis": "Directional efficiency may separate persistent weekly relative strength from large but noisy moves. Compare the efficiency ranking to raw momentum on identical weekly clocks, capital, universe and costs. Related to HY-EXP-0012 residual momentum; the two arms isolate the ranking change without the old beta hedge.",
+  "ranking": {
+    "benchmark": "raw",
+    "candidate": "efficiency",
+    "raw": "Log return between the last 5m close before decision and the equivalent 28-day-ago close.",
+    "efficiency": "Raw log return divided by the sum of absolute daily log returns across the same 28 days; score zero if the path is flat.",
+    "allocation": "Descending score, then symbol ascending; long the first two, short the last two. Equal 25% of gross entry notional per leg. No volatility sizing, beta hedge, or parameter search."
+  },
+  "execution": {
+    "clock": "Every Monday at 00:00 UTC. Open and close at 00:05 UTC contract 5m open with one full 5m delay; every basket is closed after seven days, even if a symbol repeats.",
+    "referenceGrossNotionalUsd": 10000,
+    "maximumPriorBarParticipation": 0.01,
+    "impact": "Add impactBps times sqrt(reference leg order notional / immediately preceding completed 5m quote volume) to each side's costs. Entry and exit use each respective notional. Fail the model if participation exceeds 1% or input is missing.",
+    "fillLimits": "Synchronized fixed-notional fills are modeled. No historical lot-size, partial-fill, or live depth replay; reference order size is used for impact, and NAV compounds normalized weekly returns.",
+    "funding": "Each actual archived rate in [entry, exit), valued at official mark-price 5m open on its settlement grid. This is a mark proxy, not an exact settlement receipt. Require contiguous 8h funding for the frozen panel; it is an input contract, not an assumption for other panels."
+  },
+  "costs": {
+    "base": {"feeBps": 5, "slippageBps": 4, "impactBps": 10},
+    "stress": {"feeBps": 5, "slippageBps": 8.5, "impactBps": 20},
+    "extreme": {"feeBps": 5, "slippageBps": 13, "impactBps": 30}
+  },
+  "risk": "Use weekly returns as the sampling units. Report additive PnL, compounded NAV, closed-week and 5m mark-to-market maximum drawdowns, approximate weekly BTC beta, sleeve attribution and a chronological split.",
+  "developmentGate": {
+    "minimumWeeks": 40,
+    "minimumWeeksPerPeriod": 20,
+    "minimumBaseProfitFactor": 1.3,
+    "maximumStressMarkToMarketDrawdown": 0.2,
+    "require": "Candidate base and stress mean positive in both periods, stress PnL positive after excluding the best five weeks, and candidate mean stress return higher than the benchmark in both periods."
+  },
+  "promotion": "Development screen only. A pass permits review for a separately frozen forward run. No historical result here is independent forward evidence or authorizes trading, email, or deployment."
+}

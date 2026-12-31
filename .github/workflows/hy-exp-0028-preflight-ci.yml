@@ -45,5 +45,8 @@ jobs:
       - name: Verify registry
         run: npm run registry:verify
 
+      - name: Verify signal quality evidence
+        run: npm run quality:check
+
       - name: Check diff whitespace
         run: git diff --check

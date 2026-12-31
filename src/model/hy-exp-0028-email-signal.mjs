@@ -15,6 +15,7 @@ import {
   EMAIL_SIGNAL_CUTOVER_CONFIG,
   isEmailSignalCutoverConfigValid
 } from './email-signal-cutover.mjs';
+import { advisoryUuid } from './advisory-identity.mjs';
 
 export const HY_EXP_0028_EMAIL_SIGNAL_ENGINE = Object.freeze({
   strategyId: 'HY-EXP-0028',
@@ -141,7 +142,7 @@ export function buildHyExp0028EmailAdvisory({
   return {
     accepted: true,
     advisory: {
-      advisory_id: advisoryId,
+      advisory_id: advisoryUuid(advisoryId),
       experiment_id: HY_EXP_0028_EMAIL_SIGNAL_ENGINE.strategyId,
       symbol: candidate.symbol,
       advisory_type: 'REVIEW_BUY',
@@ -188,7 +189,8 @@ export function buildHyExp0028EmailAdvisory({
         entryCaptureDelayMs,
         entryReferenceSource: HY_EXP_0028_EMAIL_SIGNAL_ENGINE.entryReferenceSource,
         entryTime,
-        exitRule: 'ATR20 stop or prior 60 completed 1h low dynamic channel; no automatic exit',
+        modelExitAt: new Date(decisionTime + 6 * 3_600_000).toISOString(),
+        exitRule: 'ATR20止损；完成的1小时收盘价跌破此前60根已完成1小时低点通道；最迟在决策时起第6根已完成1小时评估线收盘提供退出参考。是否平仓由人工决定。',
         reviewModel: 'DYNAMIC_CHANNEL_OR_ATR_EXIT',
         reasons: ['HY_EXP_0028_BULL_REGIME', 'HY_EXP_0028_RULE_A_BREAKOUT_Q75']
       }

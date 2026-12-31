@@ -1,0 +1,21 @@
+{
+  "policyId": "HUMAN_EMAIL_QUALITY-20261018-001",
+  "strategyId": "HY-EXP-0028",
+  "sourceSha256": "92304ec0252be9ee2bba2e13a9ccc64c923f3b067d91e12513be089d56f3d2e5",
+  "evidenceType": "EXPOSED_HISTORICAL_DIAGNOSTIC",
+  "prospective": false,
+  "manualDelayValidated": false,
+  "metrics": {
+    "closedSignals": 43,
+    "observationDays": 53,
+    "activeDays": 3,
+    "independentEvents": 3,
+    "equalNotionalBaseMeanBps": 5.237781100313021,
+    "equalNotionalBasePF": 1.0352021955468798,
+    "equalNotionalStressMeanBps": -3.7622188996869794,
+    "equalNotionalStressPF": 0.9754402980523648,
+    "withoutBestFivePnl": -1776.4160288682456,
+    "withoutBestMonthPnl": -564.8740225660536,
+    "modelMaxDrawdownFraction": 0.07723556081371896
+  }
+}

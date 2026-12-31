@@ -1,0 +1,21 @@
+{
+  "policyId": "HUMAN_EMAIL_QUALITY-20261018-001",
+  "strategyId": "HY-EXP-0028",
+  "minimumObservationDays": 180,
+  "minimumClosedSignals": 100,
+  "minimumIndependentEvents": 100,
+  "minimumProfitFactor": 1.3,
+  "maximumModelDrawdownFraction": 0.2,
+  "baseRoundTripCostBps": 18,
+  "stressRoundTripCostBps": 27,
+  "prospectiveEvidenceRequired": true,
+  "manualDelayValidationRequired": true,
+  "execution": {
+    "maximumReferenceAgeMs": 90000,
+    "maximumQuoteAgeMs": 1000,
+    "maximumSpreadBps": 5,
+    "maximumAdverseDeviationBps": 0,
+    "modelEventLifetimeMs": 21600000
+  },
+  "note": "Conservative release controls, not optimized profitability parameters. Overlap clusters are event groups, not a guarantee of statistical independence. No trading authority."
+}

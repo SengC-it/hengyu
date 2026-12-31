@@ -107,7 +107,15 @@ function displayRiskReward(signal, direction, { dynamicExit = false } = {}) {
   return `1:${(reward / risk).toFixed(2)}`;
 }
 
-function advisoryFields(signal, { dynamicExit = false, marketFallback = '未提供' } = {}) {
+function displayCompletedCycleReturn(summary) {
+  if (!summary) return '暂不可用';
+  const { compoundedNetPnlPercent, netEvaluatedSignals } = summary;
+  if (!Number.isFinite(compoundedNetPnlPercent) || netEvaluatedSignals < 1) return '暂无可评估周期';
+  const rounded = Number(compoundedNetPnlPercent.toFixed(2));
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(2)}%（模型净收益，最近100封已发提醒内同策略 ${netEvaluatedSignals} 笔）`;
+}
+
+function advisoryFields(signal, { dynamicExit = false, marketFallback = '未提供', completedCycles } = {}) {
   const direction = directionOf(signal);
   const takeProfit = dynamicExit
     ? '无固定止盈价（动态退出）'
@@ -124,14 +132,15 @@ function advisoryFields(signal, { dynamicExit = false, marketFallback = '未提�
     `盈亏比：${displayRiskReward(signal, direction, { dynamicExit })}`,
     `市场状态：${displayMarketState(signal, marketFallback)}`,
     `信号强度：${LEVEL_LABELS[levelOf(signal)]}`,
-    `信号理由：${displayReasons(signal.reasons)}`
+    `信号理由：${displayReasons(signal.reasons)}`,
+    `已完成周期复合收益：${displayCompletedCycleReturn(completedCycles)}`
   ];
 }
 
 const ENTRY_EXPIRY_NOTICE = '超过失效时间未入场，则本信号作废。';
 const EXIT_SEMANTICS_NOTICE = '失效时间仅限制新入场；已入场后仍按原止盈、止损或退出规则执行。';
 
-export function formatAdvisoryEmail(signal) {
+export function formatAdvisoryEmail(signal, { completedCycles } = {}) {
   const level = levelOf(signal);
   const symbol = signal.symbol ?? 'UNKNOWN';
   const levelLabel = LEVEL_LABELS[level];
@@ -153,14 +162,22 @@ export function formatAdvisoryEmail(signal) {
       ]
       : [
         '策略：HY-EXP-0028 BULL/BUY RULE_A_CHANNEL_DISTANCE_Q75。',
-        `动态退出规则：${signal.exitRule ?? 'ATR20止损或此前60根已完成1小时通道退出；系统不自动平仓。'}`
+        `动态退出规则：${signal.exitRule ?? 'ATR20止损或此前60根已完成1小时通道退出。'}`,
+        '时间上限参考：自决策时起第6根已完成1小时评估线收盘；不是实际开仓后重新计6小时。',
+        `模型时间上限：${displayTime(signal.modelExitAt)}`
       ];
     return {
       subject,
       text: [
         subject,
         '',
-        ...advisoryFields(signal, { dynamicExit: true, marketFallback: '广泛熊市' }),
+        ...advisoryFields(signal, { dynamicExit: true, marketFallback: isH12 ? '广泛熊市' : 'BULL', completedCycles }),
+        ...(signal.eventId ? [`事件编号：${signal.eventId}`] : []),
+        ...(signal.entryQuote ? [
+          `捕获时买价/卖价：${displayPrice(signal.entryQuote.bid)} / ${displayPrice(signal.entryQuote.ask)}`,
+          `报价时间：${displayTime(signal.entryQuote.eventAt)}`,
+          '入场价为历史触发参考；请结合当前报价人工判断。'
+        ] : []),
         '',
         ...strategyLines,
         ENTRY_EXPIRY_NOTICE,
@@ -174,7 +191,7 @@ export function formatAdvisoryEmail(signal) {
   const text = [
     subject,
     '',
-    ...advisoryFields(signal),
+    ...advisoryFields(signal, { completedCycles }),
     '',
     ENTRY_EXPIRY_NOTICE,
     EXIT_SEMANTICS_NOTICE,

@@ -1,0 +1,8 @@
+{
+  "experiment_id": "HY-EXP-0042",
+  "firstDecision": "2024-09-30T00:00:00Z",
+  "finalExit": "2026-06-22T00:05:00Z",
+  "periodAssignment": "Assign each complete basket by its decision timestamp. Both periods are exposed development diagnostics. The split is not an independent holdout.",
+  "reason": "The original first decision needs a completed close five minutes before the source starts. Start one week later. End at the last chosen Monday before the June 29 archived mark outage, so all used bars and funding can come from the monthly archives, without REST recovery or any month crossing the July development cutoff.",
+  "outcomesAccessed": false
+}

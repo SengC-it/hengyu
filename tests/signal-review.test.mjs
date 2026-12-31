@@ -105,4 +105,18 @@ test('summary reports realized results separately from open and unverified signa
   assert.equal(summary.losses, 1);
   assert.equal(summary.realizedPnlBps, 0);
   assert.equal(summary.openMarkPnlBps, 30);
+  assert.equal(summary.compoundedNetPnlPercent, null);
+});
+
+test('completed cycle net returns compound instead of summing and omit unknown or open results', () => {
+  const summary = summarizeSentReviews([
+    { status: 'CLOSED', pnlBps: 1018, netPnlBps: 1000 },
+    { status: 'CLOSED', pnlBps: -982, netPnlBps: -1000 },
+    { status: 'CLOSED', pnlBps: 200, netPnlBps: null },
+    { status: 'HOLDING', netPnlBps: 1000 },
+    { status: 'DATA_INSUFFICIENT', netPnlBps: 1000 }
+  ]);
+  assert.equal(summary.netEvaluatedSignals, 2);
+  assert.equal(summary.meanNetPnlBps, 0);
+  assert.ok(Math.abs(summary.compoundedNetPnlPercent - (-1)) < 1e-12);
 });

@@ -12,7 +12,7 @@ export function supabaseConfigStatus() {
   };
 }
 
-async function request(table, { method = 'GET', params = {}, body, headers = {} } = {}) {
+async function request(table, { method = 'GET', params = {}, body, headers = {}, signal } = {}) {
   if (!hasSupabaseConfig()) throw new Error('supabase_not_configured');
   const url = new URL(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${table}`);
   for (const [key, value] of Object.entries(params)) {
@@ -26,7 +26,8 @@ async function request(table, { method = 'GET', params = {}, body, headers = {} 
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...headers
     },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
+    ...(signal ? { signal } : {})
   });
   const text = await response.text();
   let payload = null;
@@ -40,11 +41,11 @@ async function request(table, { method = 'GET', params = {}, body, headers = {} 
   return payload;
 }
 
-export function selectRows(table, { select = '*', filters = {}, order, limit = 100 } = {}) {
+export function selectRows(table, { select = '*', filters = {}, order, limit = 100, signal } = {}) {
   const params = { select, limit };
   for (const [key, value] of Object.entries(filters)) params[key] = value;
   if (order) params.order = order;
-  return request(table, { params });
+  return request(table, { params, signal });
 }
 
 export function insertRow(table, row, { onConflict } = {}) {

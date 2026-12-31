@@ -1,0 +1,73 @@
+{
+  "experiment_id": "HY-EXP-0041",
+  "code_commit": "ed182cd97111625d21c8d90cf3af7b7e6ef59091",
+  "working_tree_uncommitted": true,
+  "implementationCodeSha256": {
+    "src/research/signal-execution-v2.mjs": "62319ef1ee686a2c18f43698cf589b7ed9a40b1ae01a62f5752e348f293eba50",
+    "src/research/manual-signal-hypotheses.mjs": "992529d12b24b6e5afe6a67d10105b2141a41fb1ac67415bda6e1d404d7b552e",
+    "src/research/locked-signal-data.mjs": "ae76b9d2b515f2b29fe6f6a7f5cfe0794f301c7c61fc14c85689d89f88eb216d",
+    "src/research/funding-marks.mjs": "532fa33da692ac3a8a1ab669b2dbf726cf8ef40b1269f4102b343e24d6f0e477",
+    "scripts/research-signal-upgrade.mjs": "8e9a65853ed368d892f8c2915e112b9deb37691eb05052b8c6e223199505e043"
+  },
+  "finalResult": "NO_RELEASE_QUALIFIED_SIGNAL",
+  "historicalClassification": "PREVIOUSLY_EXPOSED_DIAGNOSTIC_ONLY",
+  "fullSampleNetKnown": false,
+  "prospectiveEvidence": false,
+  "manualDelayValidated": false,
+  "promotionEligible": false,
+  "finalOosRead": false,
+  "artifacts": [
+    {
+      "path": "registry/experiments/HY-EXP-0041/preregistration.json",
+      "sha256": "1fcaa3724e7f9cb2cb32a6bc4f7c9819ee0426311714d7f817d2573dd3e273d1"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/plan.md",
+      "sha256": "9b4bf885e2a2386b0ff43cbcec2d539e0a9dee0949533e64702960f213a28fc8"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/report.md",
+      "sha256": "398bb08adfe59e0ff243d8901e3319260f68860467a495a4d8a67de57c7dbad4"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/capture-checks.json",
+      "sha256": "4aa864ed47a35f81a78b71c6e7e0b621303ec9a517fdda8e216adc985883bc98"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/verification.json",
+      "sha256": "f87c41746154e42ab78c155c19edd667dbb705cdb00e7c03cda87937d0e03089"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/data-integrity.json",
+      "sha256": "98122063c37d0215de24ea9cd180dba2e8b2ba98eea73a8e2312fb6c728706ab"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/H1_RETEST-outcomes.jsonl",
+      "sha256": "c8bb4693651f8030d8d526dcf0a0683f251cdea916e8158300f609ba5dfd913f"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/H4_TREND-outcomes.jsonl",
+      "sha256": "a58709c495389018cadf7be8d3114f9c950efdb8c6ff3c0b6a3a629b4ea25605"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/legacy-cost-diagnostic.json",
+      "sha256": "9c176bab6237173052f990834817206f6b165d50166b06777e41385f1dd78cff"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/legacy-cost-formula-pairs.jsonl",
+      "sha256": "3850f4f0ed000ea1d46cdfe0265ebc0e13931283e29c1a610bdbffdf2c4f5576"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/legacy-label-differences.json",
+      "sha256": "d01ab3bc92c1b0048cf9b24c2c731c7fbf453ee639ab5d4b22f1235db4d9aa24"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/legacy-labels-v2.jsonl",
+      "sha256": "c77382b5573087cc3aead0a14a71682b031ffa9da7d8776cac1dfac44bbc45c1"
+    },
+    {
+      "path": "artifacts/research-upgrade-2026-10-18/evidence-run/research-result.json",
+      "sha256": "ce39051dcd760024feb9b9b31d29d49d35e04ad5810c7ac69361332b930e62bd"
+    }
+  ]
+}

@@ -11,6 +11,9 @@ import {
 } from './email-signal-cutover-config.mjs';
 
 export { EMAIL_SIGNAL_CUTOVER_CONFIG, EMAIL_SIGNAL_CUTOVER_CONFIG_PATH };
+import { evaluateSignalQuality, SIGNAL_QUALITY_EVIDENCE } from './signal-quality.mjs';
+import { evaluateEntryQuote } from './signal-entry-quality.mjs';
+import { advisoryUuid } from './advisory-identity.mjs';
 
 const REQUIRED_SAFETY = Object.freeze({
   signal_only: true,
@@ -101,6 +104,8 @@ function candidateQualityIsCausal(advisory, metadata) {
 export function evaluateEmailSignalAdmission({
   advisory,
   config = EMAIL_SIGNAL_CUTOVER_CONFIG,
+  qualityEvidence = SIGNAL_QUALITY_EVIDENCE,
+  quote = advisory?.metadata?.entryQuote,
   now = Date.now()
 } = {}) {
   if (!isEmailSignalCutoverConfigValid(config)) {
@@ -164,6 +169,16 @@ export function evaluateEmailSignalAdmission({
     return { allowed: false, reason: 'EMAIL_CANDIDATE_ENTRY_PROVENANCE_INVALID' };
   }
   if (expiresAt <= currentTime) return { allowed: false, reason: 'EMAIL_SIGNAL_EXPIRED' };
+  const eventKey = `${config.strategyId}:${metadata.candidateId}`;
+  if (advisory.dedupe_key !== eventKey || advisory.advisory_id !== advisoryUuid(eventKey)) {
+    return { allowed: false, reason: 'EMAIL_CANDIDATE_IDENTITY_INVALID' };
+  }
+  const quality = evaluateSignalQuality({ evidence: qualityEvidence });
+  if (!quality.allowed || qualityEvidence?.sourceSha256 !== config.evaluationSource.artifactSha256) {
+    return { allowed: false, reason: 'SIGNAL_QUALITY_NOT_VALIDATED', failedGates: quality.failedGates };
+  }
+  const execution = evaluateEntryQuote({ advisory, quote, now: currentTime });
+  if (!execution.allowed) return execution;
   return {
     allowed: true,
     reason: null,

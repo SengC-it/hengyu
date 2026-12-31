@@ -179,7 +179,7 @@ test('formal signal email uses the fixed Chinese field order and hides unrequest
     reasons: ['H9_FORCE_PRESSURE_RECOVERY']
   });
   const labels = ['交易品种：', '方向：', '入场价：', '止盈价：', '止损价：', '失效时间：',
-    '盈亏比：', '市场状态：', '信号强度：', '信号理由：'];
+    '盈亏比：', '市场状态：', '信号强度：', '信号理由：', '已完成周期复合收益：'];
   const positions = labels.map(label => text.indexOf(label));
   assert.ok(positions.every(position => position >= 0));
   assert.deepEqual(positions, [...positions].sort((left, right) => left - right));

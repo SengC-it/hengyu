@@ -16,6 +16,7 @@ import {
   verifyVercelCompatibility
 } from '../src/model/hy-exp-0028-release-preflight.mjs';
 import { runHyExp0028Scan } from '../src/model/hy-exp-0028-runner.mjs';
+import { qualifiedQualityFixture } from './fixtures/signal-quality.mjs';
 
 const schedulerConfig = {
   activated: false,
@@ -267,6 +268,7 @@ test('released-mode fixture is injectable and does not use external SMTP', async
   let smtpCalls = 0;
   const result = await runHyExp0028Scan({
     config: fixtureConfig,
+    qualityEvidence: qualifiedQualityFixture(),
     causalInputFetcher: async () => ({ candidates: [] }),
     candidateBuilder: () => ({ candidates: [], rejections: [] }),
     ingestImpl: async () => { throw new Error('fixture must not ingest'); },
